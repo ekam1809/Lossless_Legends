@@ -1,0 +1,8 @@
+CAMERA_ID = 0
+
+SHIRT_PATH = "assets/shirt.png"
+
+FRAME_WIDTH = 960
+FRAME_HEIGHT = 720
+
+TARGET_FPS = 20
