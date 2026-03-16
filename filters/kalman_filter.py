@@ -42,4 +42,4 @@ class Kalman2D:
         self.x = self.x + K @ y
         self.P = (np.eye(4) - K @ self.H) @ self.P
 
-        return int(self.x[0]), int(self.x[1])
+        return int(self.x[0, 0]), int(self.x[1, 0])

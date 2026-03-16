@@ -1,4 +1,10 @@
+# Reduce TensorFlow/MediaPipe log noise (set before importing pose)
+import os
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+os.environ.setdefault("GLOG_minloglevel", "2")
+
 import cv2
+import glob
 import time
 
 from config import *
@@ -42,13 +48,36 @@ filters = [Kalman2D() for _ in range(33)]
 
 
 # -------------------------------
-# Load garment
+# Garment list and loading
 # -------------------------------
-shirt = cv2.imread(SHIRT_PATH, cv2.IMREAD_UNCHANGED)
+def get_garment_paths():
+    pattern = os.path.join(GARMENTS_DIR, "*.png")
+    paths = sorted(glob.glob(pattern))
+    if not paths:
+        paths = [FALLBACK_GARMENT_PATH]
+    return paths
+
+
+def load_garment(path):
+    img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    elif img.shape[2] == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+    return img
+
+
+garment_paths = get_garment_paths()
+current_garment_index = GARMENT_INDEX % len(garment_paths)
+shirt = load_garment(garment_paths[current_garment_index])
 
 if shirt is None:
-    print("ERROR: Shirt asset not found:", SHIRT_PATH)
+    print("ERROR: Garment not found:", garment_paths[current_garment_index])
     exit()
+
+print("Garments loaded:", len(garment_paths), "(press N to switch)")
 
 
 # -------------------------------
@@ -74,6 +103,13 @@ time.sleep(2)
 # -------------------------------
 fps_counter = FPSCounter()
 
+# Optional: reuse last valid pose for one frame when detection fails (reduces flicker)
+last_valid_smooth_landmarks = None
+
+# Frame capture for evaluation (press S to save)
+eval_output_dir = "eval_output"
+frame_save_counter = 0
+
 
 # -------------------------------
 # Main Loop
@@ -96,28 +132,33 @@ while True:
 
     smooth_landmarks = []
 
-    if landmarks:
-
+    if landmarks and len(landmarks) >= 25:
         for i, pt in enumerate(landmarks):
             smooth_landmarks.append(filters[i].update(pt))
-
+        last_valid_smooth_landmarks = smooth_landmarks
+    elif last_valid_smooth_landmarks is not None:
+        # Reuse last valid pose for one frame to reduce flicker (see SCOPE.md)
+        smooth_landmarks = last_valid_smooth_landmarks
+        last_valid_smooth_landmarks = None
 
     # -------------------------------
     # Warp garment
     # -------------------------------
     warped_shirt = warp_shirt(frame, shirt, smooth_landmarks)
 
+    # When pose failed, warp returns frame; skip lighting/overlay to avoid corrupting the frame
+    if warped_shirt is frame:
+        output = frame.copy()
+    else:
+        # -------------------------------
+        # Lighting correction
+        # -------------------------------
+        corrected = lighting_adjust(frame, warped_shirt, smooth_landmarks)
 
-    # -------------------------------
-    # Lighting correction
-    # -------------------------------
-    corrected = lighting_adjust(frame, warped_shirt)
-
-
-    # -------------------------------
-    # Overlay garment
-    # -------------------------------
-    output = overlay(frame, corrected)
+        # -------------------------------
+        # Overlay garment
+        # -------------------------------
+        output = overlay(frame, corrected)
 
 
     # -------------------------------
@@ -145,6 +186,17 @@ while True:
 
     if key == 27:  # ESC key
         break
+    if key == ord("n") or key == ord("N"):
+        current_garment_index = (current_garment_index + 1) % len(garment_paths)
+        shirt = load_garment(garment_paths[current_garment_index])
+        if shirt is not None:
+            print("Switched to garment:", garment_paths[current_garment_index])
+    if key == ord("s") or key == ord("S"):
+        os.makedirs(eval_output_dir, exist_ok=True)
+        frame_save_counter += 1
+        path = os.path.join(eval_output_dir, f"frame_{frame_save_counter:03d}.png")
+        cv2.imwrite(path, output)
+        print("Saved", path)
 
 
 # -------------------------------
