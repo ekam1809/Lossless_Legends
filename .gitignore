@@ -30,17 +30,6 @@ env/
 assets/pose_landmarker_lite.task
 assets/*.task
 
-# Garment images downloaded via scripts/download_garments.py
-# (keep the README and the default shirt, ignore downloaded bulk images)
-assets/garments/*.png
-assets/garments/*.jpg
-assets/garments/*.jpeg
-assets/garments/*.webp
-!assets/garments/README.md
-
-# Default shirt asset — keep it tracked
-!assets/shirt.png
-
 # Evaluation output frames (generated during runs)
 eval_output/
 eval_frames/

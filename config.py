@@ -1,11 +1,11 @@
 CAMERA_ID = 0
 
 # Single default garment (legacy)
-SHIRT_PATH = "assets/shirt.png"
+SHIRT_PATH = "assets/garments/shirt.png"
 
 # Multiple garments: directory to scan for PNGs; fallback if empty
 GARMENTS_DIR = "assets/garments"
-FALLBACK_GARMENT_PATH = "assets/shirt.png"
+FALLBACK_GARMENT_PATH = "assets/garments/shirt.png"
 
 # Index of garment to use at startup (0 = first in list)
 GARMENT_INDEX = 0
