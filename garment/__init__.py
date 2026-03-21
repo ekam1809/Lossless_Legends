@@ -1,1 +1,1 @@
-# Garment loading and preprocessing (e.g. neck-hole exclusion)
+# Garment-related helpers (reserved for future use)

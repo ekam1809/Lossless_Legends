@@ -37,9 +37,3 @@ TORSO_EXTEND = 0.12
 
 # Scale the body quad outward from center (1.0 = exact fit; 1.1–1.2 helps coverage / less narrow overlay)
 TORSO_SCALE = 1.14
-
-# Mask out back collar (neck hole) so interior/tag is transparent. Set False to keep original garment.
-NECK_EXCLUSION = True
-# Neck exclusion ellipse: top fraction of content height, half-width as fraction of content width (0.2–0.4)
-NECK_EXCLUSION_TOP_RATIO = 0.22
-NECK_EXCLUSION_WIDTH_RATIO = 0.35

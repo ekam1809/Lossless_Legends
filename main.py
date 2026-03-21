@@ -16,7 +16,6 @@ from warp.tps_warp import warp_shirt
 from lighting.lighting_correction import lighting_adjust
 from rendering.overlay import overlay
 from evaluation.fps_counter import FPSCounter
-from garment.neck_exclusion import mask_neck_hole
 
 gpu_tryon = None
 try:
@@ -95,11 +94,6 @@ def load_garment(path):
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
     elif img.shape[2] == 3:
         img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
-    try:
-        if NECK_EXCLUSION:
-            img = mask_neck_hole(img)
-    except NameError:
-        pass
     return img
 
 
@@ -252,7 +246,7 @@ while True:
         person_path = os.path.join(sub, "person.png")
         cloth_path = os.path.join(sub, "cloth.png")
         cv2.imwrite(person_path, frame)
-        # Save cloth with neck excluded: composite onto black so transparent (back collar) stays black
+        # Premultiply alpha onto black so transparent regions stay black in cloth.png
         if shirt.shape[2] == 4:
             alpha = shirt[:, :, 3:4] / 255.0
             cloth_bgr = shirt[:, :, :3]
