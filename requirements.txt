@@ -4,6 +4,8 @@ numpy
 scikit-image
 scipy
 certifi
+# GPU warp / composite (install CUDA build from pytorch.org when on NVIDIA)
+torch>=2.0
 # For garment download script (scripts/download_garments.py)
 # kaggle         # Kaggle API
 # rembg          # AI background removal (optional but recommended)

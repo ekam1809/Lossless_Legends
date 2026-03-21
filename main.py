@@ -18,6 +18,33 @@ from rendering.overlay import overlay
 from evaluation.fps_counter import FPSCounter
 from garment.neck_exclusion import mask_neck_hole
 
+gpu_tryon = None
+try:
+    _use_gpu = USE_GPU_PIPELINE
+except NameError:
+    _use_gpu = False
+try:
+    _use_tps = USE_TPS_WARP
+except NameError:
+    _use_tps = False
+
+if _use_gpu:
+    if _use_tps:
+        print("USE_GPU_PIPELINE is ignored while USE_TPS_WARP is True (TPS is CPU-only).")
+    else:
+        try:
+            from rendering.gpu_tryon import try_create_gpu_tryon
+
+            try:
+                _gpu_pref = GPU_DEVICE
+            except NameError:
+                _gpu_pref = "auto"
+            gpu_tryon, _gpu_label = try_create_gpu_tryon(_gpu_pref)
+            print("GPU try-on pipeline:", _gpu_label)
+        except ImportError as exc:
+            print("USE_GPU_PIPELINE: PyTorch not installed or failed to load:", exc)
+            gpu_tryon = None
+
 
 # -------------------------------
 # Camera auto-detection
@@ -86,6 +113,9 @@ if shirt is None:
 
 print("Garments loaded:", len(garment_paths), "(press N to switch)")
 print("Keys: N=next garment, S=save overlay to eval_output/, E=capture for IDM-VTON enhancement, ESC=quit")
+
+if gpu_tryon is not None:
+    gpu_tryon.set_garment(shirt)
 
 
 # -------------------------------
@@ -160,23 +190,20 @@ while True:
         last_valid_smooth_landmarks = None
 
     # -------------------------------
-    # Warp garment
+    # Warp + lighting + composite (GPU path or CPU)
     # -------------------------------
-    warped_shirt = warp_shirt(frame, shirt, smooth_landmarks)
-
-    # When pose failed, warp returns frame; skip lighting/overlay to avoid corrupting the frame
-    if warped_shirt is frame:
-        output = frame.copy()
+    if gpu_tryon is not None:
+        output = gpu_tryon.process_frame(frame, smooth_landmarks)
+        if output is None:
+            output = frame.copy()
     else:
-        # -------------------------------
-        # Lighting correction
-        # -------------------------------
-        corrected = lighting_adjust(frame, warped_shirt, smooth_landmarks)
+        warped_shirt = warp_shirt(frame, shirt, smooth_landmarks)
 
-        # -------------------------------
-        # Overlay garment
-        # -------------------------------
-        output = overlay(frame, corrected)
+        if warped_shirt is frame:
+            output = frame.copy()
+        else:
+            corrected = lighting_adjust(frame, warped_shirt, smooth_landmarks)
+            output = overlay(frame, corrected)
 
 
     # -------------------------------
@@ -209,6 +236,8 @@ while True:
         shirt = load_garment(garment_paths[current_garment_index])
         if shirt is not None:
             print("Switched to garment:", garment_paths[current_garment_index])
+            if gpu_tryon is not None:
+                gpu_tryon.set_garment(shirt)
     if key == ord("s") or key == ord("S"):
         os.makedirs(eval_output_dir, exist_ok=True)
         frame_save_counter += 1

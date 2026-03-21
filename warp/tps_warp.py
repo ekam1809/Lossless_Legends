@@ -110,9 +110,13 @@ def _get_collar_lift():
         return 0.25
 
 
-def _warp_perspective(frame, shirt, ls, rs, lh, rh):
-    """Fast 4-point perspective warp: map garment content bbox onto body quad. Shoulders lifted toward neck to reduce collar gap."""
+def perspective_homography_matrix(shirt, ls, rs, lh, rh):
+    """
+    3x3 float32 matrix M used by cv2.warpPerspective: for each destination pixel (x, y),
+    samples source at the mapped location (OpenCV convention).
+    """
     import cv2
+
     x_min, y_min, x_max, y_max = _content_bbox(shirt)
     pts_src = np.array(
         [
@@ -124,12 +128,30 @@ def _warp_perspective(frame, shirt, ls, rs, lh, rh):
         dtype=np.float32,
     )
     pts_dst = _torso_quad(ls, rs, lh, rh)
-    # Pull top edge (shoulders) up toward neck so collar sits higher
     neck = _neck_point(ls, rs)
     lift = _get_collar_lift()
+    pts_dst = pts_dst.copy()
     pts_dst[0] = pts_dst[0] + (np.array(neck) - pts_dst[0]) * lift
     pts_dst[1] = pts_dst[1] + (np.array(neck) - pts_dst[1]) * lift
-    M = cv2.getPerspectiveTransform(pts_src, pts_dst)
+    return cv2.getPerspectiveTransform(pts_src, pts_dst)
+
+
+def get_perspective_matrix(frame, shirt, landmarks):
+    """Same homography as perspective warp; None if pose is insufficient."""
+    if len(landmarks) < 25:
+        return None
+    ls = landmarks[LEFT_SHOULDER]
+    rs = landmarks[RIGHT_SHOULDER]
+    lh = landmarks[LEFT_HIP]
+    rh = landmarks[RIGHT_HIP]
+    return perspective_homography_matrix(shirt, ls, rs, lh, rh)
+
+
+def _warp_perspective(frame, shirt, ls, rs, lh, rh):
+    """Fast 4-point perspective warp: map garment content bbox onto body quad. Shoulders lifted toward neck to reduce collar gap."""
+    import cv2
+
+    M = perspective_homography_matrix(shirt, ls, rs, lh, rh)
     warped = cv2.warpPerspective(
         shirt,
         M,

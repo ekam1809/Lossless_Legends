@@ -29,12 +29,14 @@ def apply_gamma(img, gamma):
     return img
 
 
-def _face_roi_from_landmarks(frame, landmarks, padding_ratio=0.4):
-    """Extract face region from pose landmarks (nose + eyes). Returns a 2D slice of frame."""
-    h, w = frame.shape[:2]
+def face_roi_bounds(landmarks, frame_height, frame_width, padding_ratio=0.4):
+    """
+    Face ROI as (y_min, y_max, x_min, x_max) for numpy/tensor slicing.
+    Uses fallback center-top window when landmarks are missing or degenerate.
+    """
+    h, w = frame_height, frame_width
     if landmarks is None or len(landmarks) <= max(NOSE, LEFT_EYE, RIGHT_EYE):
-        # Fallback: fixed center-top rectangle (original behavior)
-        return frame[int(h*0.1):int(h*0.3), int(w*0.4):int(w*0.6)]
+        return int(h * 0.1), int(h * 0.3), int(w * 0.4), int(w * 0.6)
 
     nose = landmarks[NOSE]
     left_eye = landmarks[LEFT_EYE]
@@ -48,8 +50,15 @@ def _face_roi_from_landmarks(frame, landmarks, padding_ratio=0.4):
     y_max = min(h, int(max(ys) + abs(left_eye[0] - right_eye[0]) * padding_ratio))
 
     if x_max <= x_min or y_max <= y_min:
-        return frame[int(h*0.1):int(h*0.3), int(w*0.4):int(w*0.6)]
+        return int(h * 0.1), int(h * 0.3), int(w * 0.4), int(w * 0.6)
 
+    return y_min, y_max, x_min, x_max
+
+
+def _face_roi_from_landmarks(frame, landmarks, padding_ratio=0.4):
+    """Extract face region from pose landmarks (nose + eyes). Returns a 2D slice of frame."""
+    h, w = frame.shape[:2]
+    y_min, y_max, x_min, x_max = face_roi_bounds(landmarks, h, w, padding_ratio)
     return frame[y_min:y_max, x_min:x_max]
 
 

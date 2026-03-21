@@ -21,6 +21,11 @@ DENOISE_FRAMES = True
 # Warp: False = fast perspective (real-time), True = TPS with neck/collar morph (smoother, slow on CPU)
 USE_TPS_WARP = False
 
+# PyTorch GPU path for perspective warp + lighting + composite (CUDA or Apple MPS). Ignored when USE_TPS_WARP True.
+USE_GPU_PIPELINE = False
+# Device: "auto" (CUDA then MPS then CPU), or "cuda", "mps", "cpu"
+GPU_DEVICE = "auto"
+
 # When TPS is used: neck point = shoulder midpoint shifted up by this fraction of shoulder width (collar morph)
 NECK_UP_RATIO = 0.35
 
