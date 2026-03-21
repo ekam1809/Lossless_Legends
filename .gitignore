@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# MediaPipe model (large binary, download via pose_detector.py on first run)
+assets/pose_landmarker_lite.task
+assets/*.task
+
+# Evaluation output frames (generated during runs)
+eval_output/
+eval_frames/
+
+# Captures for IDM-VTON enhancement (person + cloth per capture)
+captures_for_enhancement/
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+
+# Logs
+*.log

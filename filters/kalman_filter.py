@@ -22,8 +22,9 @@ class Kalman2D:
             [0,1,0,0]
         ])
 
-        self.R = np.eye(2) * 5
-        self.Q = np.eye(4) * 0.01
+        # Higher R = trust measurements less → smoother, less jitter
+        self.R = np.eye(2) * 25
+        self.Q = np.eye(4) * 0.02
 
 
     def update(self, measurement):
@@ -42,4 +43,4 @@ class Kalman2D:
         self.x = self.x + K @ y
         self.P = (np.eye(4) - K @ self.H) @ self.P
 
-        return int(self.x[0]), int(self.x[1])
+        return int(self.x[0, 0]), int(self.x[1, 0])

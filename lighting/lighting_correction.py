@@ -1,5 +1,10 @@
 import numpy as np
 
+# MediaPipe Pose landmark indices for face ROI (nose, left eye, right eye)
+NOSE = 0
+LEFT_EYE = 2
+RIGHT_EYE = 5
+
 
 def luminance(region):
 
@@ -24,15 +29,39 @@ def apply_gamma(img, gamma):
     return img
 
 
-def lighting_adjust(frame, garment):
+def _face_roi_from_landmarks(frame, landmarks, padding_ratio=0.4):
+    """Extract face region from pose landmarks (nose + eyes). Returns a 2D slice of frame."""
+    h, w = frame.shape[:2]
+    if landmarks is None or len(landmarks) <= max(NOSE, LEFT_EYE, RIGHT_EYE):
+        # Fallback: fixed center-top rectangle (original behavior)
+        return frame[int(h*0.1):int(h*0.3), int(w*0.4):int(w*0.6)]
+
+    nose = landmarks[NOSE]
+    left_eye = landmarks[LEFT_EYE]
+    right_eye = landmarks[RIGHT_EYE]
+
+    xs = [nose[0], left_eye[0], right_eye[0]]
+    ys = [nose[1], left_eye[1], right_eye[1]]
+    x_min = max(0, int(min(xs) - abs(left_eye[0] - right_eye[0]) * padding_ratio))
+    x_max = min(w, int(max(xs) + abs(left_eye[0] - right_eye[0]) * padding_ratio))
+    y_min = max(0, int(min(ys) - abs(left_eye[0] - right_eye[0]) * padding_ratio))
+    y_max = min(h, int(max(ys) + abs(left_eye[0] - right_eye[0]) * padding_ratio))
+
+    if x_max <= x_min or y_max <= y_min:
+        return frame[int(h*0.1):int(h*0.3), int(w*0.4):int(w*0.6)]
+
+    return frame[y_min:y_max, x_min:x_max]
+
+
+def lighting_adjust(frame, garment, landmarks=None):
 
     if garment is None:
         return garment
 
-    h, w = frame.shape[:2]
+    # Copy so we never modify the caller's buffer (e.g. when warp returns frame)
+    garment = np.copy(garment)
 
-    # approximate face region
-    face_region = frame[int(h*0.1):int(h*0.3), int(w*0.4):int(w*0.6)]
+    face_region = _face_roi_from_landmarks(frame, landmarks)
 
     L_face = luminance(face_region)
     L_cloth = luminance(garment[:,:,:3])
