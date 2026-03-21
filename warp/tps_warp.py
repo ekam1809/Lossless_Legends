@@ -137,6 +137,64 @@ def _homography_from_pairs(pts_src: np.ndarray, pts_dst: np.ndarray):
     return M.astype(np.float32)
 
 
+def _homography_sane(m: np.ndarray, shirt, frame_w: int, frame_h: int) -> bool:
+    """Reject degenerate fits (tiny/huge/off-screen warps) from over-determined homographies."""
+    if m is None or not np.all(np.isfinite(m)):
+        return False
+    x0, y0, x1, y1 = content_bbox(shirt)
+    corners = np.array(
+        [[x0, y0, 1.0], [x1, y0, 1.0], [x1, y1, 1.0], [x0, y1, 1.0]],
+        dtype=np.float64,
+    ).T
+    dst = m.astype(np.float64) @ corners
+    w = dst[2, :]
+    if np.any(np.abs(w) < 1e-8):
+        return False
+    xs = dst[0, :] / w
+    ys = dst[1, :] / w
+    bw = float(np.max(xs) - np.min(xs))
+    bh = float(np.max(ys) - np.min(ys))
+    area = max(bw * bh, 1.0)
+    fa = float(max(frame_w * frame_h, 1))
+    if area < 0.028 * fa:
+        return False
+    if area > 3.5 * fa:
+        return False
+    cx, cy = float(xs.mean()), float(ys.mean())
+    if cx < -0.45 * frame_w or cx > 1.45 * frame_w:
+        return False
+    if cy < -0.45 * frame_h or cy > 1.45 * frame_h:
+        return False
+    return True
+
+
+def _best_homography_with_fallback(shirt, ls, rs, lh, rh, landmarks, frame_w: int, frame_h: int):
+    """
+    Try richer fits first; fall back to stable 4-point if the warp would be tiny or off-screen.
+    """
+    ext = _get_use_extended_correspondences()
+    if _get_use_neck_aligned_warp():
+        try:
+            from garment.neck_geometry import get_neck_model
+
+            nm = get_neck_model(shirt)
+            if nm.ok:
+                if ext:
+                    M = _homography_seven_point_neck(shirt, ls, rs, lh, rh, nm)
+                    if M is not None and _homography_sane(M, shirt, frame_w, frame_h):
+                        return M
+                M = _homography_five_point_neck(shirt, ls, rs, lh, rh, nm)
+                if M is not None and _homography_sane(M, shirt, frame_w, frame_h):
+                    return M
+        except Exception:
+            pass
+    if ext:
+        M = _homography_six_point_bbox(shirt, ls, rs, lh, rh)
+        if M is not None and _homography_sane(M, shirt, frame_w, frame_h):
+            return M
+    return _homography_four_point_legacy(shirt, ls, rs, lh, rh)
+
+
 def _homography_four_point_legacy(shirt, ls, rs, lh, rh):
     """Rectangle content bbox → torso quad with collar lift (original behavior)."""
     import cv2
@@ -255,11 +313,15 @@ def _homography_six_point_bbox(shirt, ls, rs, lh, rh):
     return _homography_from_pairs(pts_src, pts_dst)
 
 
-def perspective_homography_matrix(shirt, ls, rs, lh, rh, landmarks=None):
+def perspective_homography_matrix(shirt, ls, rs, lh, rh, landmarks=None, frame_wh=None):
     """
     3x3 float32 matrix M used by cv2.warpPerspective: for each destination pixel (x, y),
     samples source at the mapped location (OpenCV convention).
+    frame_wh: (width, height) for sanity checks; if None, legacy path without bbox validation.
     """
+    if frame_wh is not None:
+        fw, fh = int(frame_wh[0]), int(frame_wh[1])
+        return _best_homography_with_fallback(shirt, ls, rs, lh, rh, landmarks, fw, fh)
     ext = _get_use_extended_correspondences()
     if _get_use_neck_aligned_warp():
         try:
@@ -291,7 +353,8 @@ def get_perspective_matrix(frame, shirt, landmarks, homography_smoother=None):
     rs = landmarks[RIGHT_SHOULDER]
     lh = landmarks[LEFT_HIP]
     rh = landmarks[RIGHT_HIP]
-    m = perspective_homography_matrix(shirt, ls, rs, lh, rh, landmarks)
+    fh, fw = frame.shape[:2]
+    m = perspective_homography_matrix(shirt, ls, rs, lh, rh, landmarks, frame_wh=(fw, fh))
     if homography_smoother is not None:
         m = homography_smoother.smooth(m)
     return m
@@ -301,7 +364,8 @@ def _warp_perspective(frame, shirt, ls, rs, lh, rh, landmarks=None, homography_s
     """Fast 4-point perspective warp: map garment content bbox onto body quad. Shoulders lifted toward neck to reduce collar gap."""
     import cv2
 
-    M = perspective_homography_matrix(shirt, ls, rs, lh, rh, landmarks)
+    fh, fw = frame.shape[:2]
+    M = perspective_homography_matrix(shirt, ls, rs, lh, rh, landmarks, frame_wh=(fw, fh))
     if homography_smoother is not None:
         M = homography_smoother.smooth(M)
     warped = cv2.warpPerspective(

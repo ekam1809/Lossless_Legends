@@ -75,7 +75,13 @@ if _hsmooth:
             _hw = float(HOMOGRAPHY_SMOOTH_NEW_WEIGHT)
         except NameError:
             _hw = 0.28
-        homography_smoother = HomographySmoother(new_frame_weight=_hw)
+        try:
+            _snap = float(HOMOGRAPHY_SMOOTH_SNAP_RATIO)
+        except NameError:
+            _snap = 0.55
+        homography_smoother = HomographySmoother(
+            new_frame_weight=_hw, snap_frobenius_ratio=_snap
+        )
         print("Homography temporal smoothing: on")
     except Exception:
         homography_smoother = None

@@ -176,6 +176,12 @@ class TryOnGPU:
             gamma = max(0.5, min(gamma, 2.0))
 
         rgb = warped[:, :3].clamp(min=0.0, max=1.0)
+        # Bilinear grid_sample mixes RGB and A independently → chroma fringes at soft edges.
+        if bool(_cfg("GPU_ALPHA_DECHROME", True)):
+            a3 = warped[:, 3:4]
+            y = 0.299 * rgb[:, 0:1] + 0.587 * rgb[:, 1:2] + 0.114 * rgb[:, 2:3]
+            mix = torch.clamp((a3 - (14.0 / 255.0)) / (42.0 / 255.0), 0.0, 1.0)
+            rgb = mix * rgb + (1.0 - mix) * y.expand_as(rgb)
         rgb = torch.pow(rgb, gamma)
 
         alpha = warped[:, 3:4]
