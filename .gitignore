@@ -29,6 +29,7 @@ env/
 # MediaPipe model (large binary, download via pose_detector.py on first run)
 assets/pose_landmarker_lite.task
 assets/*.task
+assets/selfie_segmenter.tflite
 
 # Evaluation output frames (generated during runs)
 eval_output/

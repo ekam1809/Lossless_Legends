@@ -4,6 +4,7 @@ Garment images in this folder are used by the virtual try-on pipeline. They are 
 
 - **Dataset:** [VITON-HD on Kaggle](https://www.kaggle.com/datasets/marquis03/high-resolution-viton-zalando-dataset)
 - **Format:** PNG with alpha channel (4 channels). The pipeline uses the alpha channel for blending.
+- **Manual neck scoops:** For a wide U-shaped opening, use **real transparency** (alpha 0) in the hole so the detector can align that opening to the wearer’s shoulders and neck. Opaque black does not count as a hole.
 - **Content:** Upper-body garments at 1024×768 (resized when downloaded). Each file is cloth + binary mask combined.
 
 ## (Re)download garments

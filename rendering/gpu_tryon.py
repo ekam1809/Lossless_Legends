@@ -4,12 +4,57 @@ Uses CUDA when available, else Apple MPS, else CPU (slow). Requires USE_TPS_WARP
 """
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from lighting.lighting_correction import face_roi_bounds, luminance
+from rendering.arm_occlusion import arm_occlusion_mask
 from warp.tps_warp import get_perspective_matrix
+
+
+def _want_arm_occlusion() -> bool:
+    try:
+        from config import USE_ARM_OCCLUSION
+
+        return bool(USE_ARM_OCCLUSION)
+    except ImportError:
+        return False
+
+
+def _arm_mask_np(landmarks: list, fh: int, fw: int) -> np.ndarray | None:
+    if not _want_arm_occlusion():
+        return None
+    try:
+        from config import ARM_OCCLUSION_DILATE_ITER, ARM_OCCLUSION_LINE_THICKNESS
+
+        t = int(ARM_OCCLUSION_LINE_THICKNESS)
+        d = int(ARM_OCCLUSION_DILATE_ITER)
+    except ImportError:
+        t, d = 28, 2
+    return arm_occlusion_mask(landmarks, fh, fw, line_thickness=t, dilate_iter=d)
+
+
+def _cfg(name: str, default):
+    try:
+        import config as _c
+
+        return getattr(_c, name, default)
+    except ImportError:
+        return default
+
+
+def _feather_alpha_hw(alpha_1x1hw: torch.Tensor, sigma: float, device: torch.device) -> torch.Tensor:
+    if sigma <= 0:
+        return alpha_1x1hw
+    a = alpha_1x1hw.squeeze().detach().cpu().numpy().astype(np.float32)
+    if a.ndim != 2:
+        return alpha_1x1hw
+    k = int(max(3, round(sigma * 4)) | 1)
+    a = cv2.GaussianBlur(a, (k, k), sigmaX=sigma, sigmaY=sigma)
+    t = torch.from_numpy(a).to(device=device, dtype=torch.float32)
+    return t.view(1, 1, t.shape[0], t.shape[1])
 
 
 def resolve_torch_device(preferred: str) -> torch.device:
@@ -70,16 +115,21 @@ class TryOnGPU:
         self,
         frame_bgr: np.ndarray,
         landmarks: list,
+        person_mask: np.ndarray | None = None,
+        homography_smoother=None,
     ) -> np.ndarray | None:
         """
         Returns BGR uint8 HxWx3, or None if pose is invalid (caller shows raw frame).
+        person_mask: optional float32 HxW [0,1] from PersonSegmenter.
         """
         if self._shirt_np is None or self._garment_t is None:
             return None
         if len(landmarks) < 25:
             return None
 
-        M_np = get_perspective_matrix(frame_bgr, self._shirt_np, landmarks)
+        M_np = get_perspective_matrix(
+            frame_bgr, self._shirt_np, landmarks, homography_smoother=homography_smoother
+        )
         if M_np is None:
             return None
 
@@ -129,6 +179,36 @@ class TryOnGPU:
         rgb = torch.pow(rgb, gamma)
 
         alpha = warped[:, 3:4]
+        feather = float(_cfg("ALPHA_FEATHER_SIGMA", 0.0))
+        alpha = _feather_alpha_hw(alpha, feather, self.device)
+
+        if person_mask is not None:
+            pm = person_mask.astype(np.float32)
+            if pm.shape[:2] != (fh, fw):
+                pm = cv2.resize(pm, (fw, fh), interpolation=cv2.INTER_LINEAR)
+            pblur = float(_cfg("PERSON_MASK_BLUR_SIGMA", 0.0))
+            if pblur > 0:
+                kb = int(max(3, round(pblur * 4)) | 1)
+                pm = cv2.GaussianBlur(pm, (kb, kb), sigmaX=pblur, sigmaY=pblur)
+            pw = float(_cfg("PERSON_MASK_POWER", 1.0))
+            if pw != 1.0:
+                pm = np.power(np.clip(pm, 0.0, 1.0), pw)
+            pm_t = (
+                torch.from_numpy(np.clip(pm, 0.0, 1.0))
+                .to(device=self.device, dtype=torch.float32)
+                .view(1, 1, fh, fw)
+            )
+            alpha = alpha * pm_t
+
+        arm_np = _arm_mask_np(landmarks, fh, fw)
+        if arm_np is not None:
+            arm_t = (
+                torch.from_numpy(arm_np)
+                .to(device=self.device, dtype=torch.float32)
+                .view(1, 1, fh, fw)
+            )
+            alpha = alpha * (1.0 - arm_t).clamp(0.0, 1.0)
+
         out = frame_t * (1.0 - alpha) + rgb * alpha
         out = (out * 255.0).clamp(0, 255)
         return out.squeeze(0).permute(1, 2, 0).contiguous().cpu().numpy().astype(np.uint8)

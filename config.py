@@ -22,9 +22,33 @@ DENOISE_FRAMES = True
 USE_TPS_WARP = False
 
 # PyTorch GPU path for perspective warp + lighting + composite (CUDA or Apple MPS). Ignored when USE_TPS_WARP True.
-USE_GPU_PIPELINE = False
+USE_GPU_PIPELINE = True
 # Device: "auto" (CUDA then MPS then CPU), or "cuda", "mps", "cpu"
 GPU_DEVICE = "auto"
+
+# 5-point homography from detected neck opening (alpha hole) → shoulders / neck / hips. Falls back to legacy 4-pt bbox.
+USE_NECK_ALIGNED_WARP = True
+
+# Extra garment torso side samples + matching body targets → 7-point (with neck) or 6-point (bbox) homography.
+USE_EXTENDED_GARMENT_BODY_POINTS = True
+
+# Zero garment alpha along upper-arm bones (pose-only; coarse occlusion cue).
+USE_ARM_OCCLUSION = True
+ARM_OCCLUSION_LINE_THICKNESS = 28
+ARM_OCCLUSION_DILATE_ITER = 2
+
+# --- Real-time “next level” polish ---
+# MediaPipe selfie segmenter: remove try-on from background (downloads assets/selfie_segmenter.tflite once).
+USE_PERSON_SEGMENTATION = True
+PERSON_MASK_POWER = 0.92
+PERSON_MASK_BLUR_SIGMA = 2.0
+
+# Low-pass homography (reduces jitter). new_frame_weight: higher = snappier, lower = smoother.
+USE_HOMOGRAPHY_SMOOTHING = True
+HOMOGRAPHY_SMOOTH_NEW_WEIGHT = 0.28
+
+# Gaussian blur on warped garment alpha (softer edges). 0 = off.
+ALPHA_FEATHER_SIGMA = 1.15
 
 # When TPS is used: neck point = shoulder midpoint shifted up by this fraction of shoulder width (collar morph)
 NECK_UP_RATIO = 0.35

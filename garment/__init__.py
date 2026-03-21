@@ -1,1 +1,1 @@
-# Garment-related helpers (reserved for future use)
+# Garment bbox, neck-opening model (cached), registration on load — see garment.neck_geometry
