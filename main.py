@@ -5,6 +5,7 @@ os.environ.setdefault("GLOG_minloglevel", "2")
 
 import cv2
 import glob
+import numpy as np
 import time
 
 from config import *
@@ -15,6 +16,7 @@ from warp.tps_warp import warp_shirt
 from lighting.lighting_correction import lighting_adjust
 from rendering.overlay import overlay
 from evaluation.fps_counter import FPSCounter
+from garment.neck_exclusion import mask_neck_hole
 
 
 # -------------------------------
@@ -66,6 +68,11 @@ def load_garment(path):
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
     elif img.shape[2] == 3:
         img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+    try:
+        if NECK_EXCLUSION:
+            img = mask_neck_hole(img)
+    except NameError:
+        pass
     return img
 
 
@@ -78,6 +85,7 @@ if shirt is None:
     exit()
 
 print("Garments loaded:", len(garment_paths), "(press N to switch)")
+print("Keys: N=next garment, S=save overlay to eval_output/, E=capture for IDM-VTON enhancement, ESC=quit")
 
 
 # -------------------------------
@@ -110,6 +118,10 @@ last_valid_smooth_landmarks = None
 eval_output_dir = "eval_output"
 frame_save_counter = 0
 
+# Capture for enhancement with IDM-VTON (press E): save person + cloth
+enhance_capture_dir = "captures_for_enhancement"
+enhance_capture_counter = 0
+
 
 # -------------------------------
 # Main Loop
@@ -124,6 +136,12 @@ while True:
 
     frame = cv2.resize(frame, (FRAME_WIDTH, FRAME_HEIGHT))
 
+    # Optional: reduce sensor/fluorescent noise (helps in low light or with noisy webcams)
+    try:
+        if DENOISE_FRAMES:
+            frame = cv2.bilateralFilter(frame, 3, 30, 30)
+    except NameError:
+        pass
 
     # -------------------------------
     # Pose detection
@@ -197,6 +215,23 @@ while True:
         path = os.path.join(eval_output_dir, f"frame_{frame_save_counter:03d}.png")
         cv2.imwrite(path, output)
         print("Saved", path)
+    if key == ord("e") or key == ord("E"):
+        os.makedirs(enhance_capture_dir, exist_ok=True)
+        enhance_capture_counter += 1
+        sub = os.path.join(enhance_capture_dir, f"capture_{enhance_capture_counter:03d}")
+        os.makedirs(sub, exist_ok=True)
+        person_path = os.path.join(sub, "person.png")
+        cloth_path = os.path.join(sub, "cloth.png")
+        cv2.imwrite(person_path, frame)
+        # Save cloth with neck excluded: composite onto black so transparent (back collar) stays black
+        if shirt.shape[2] == 4:
+            alpha = shirt[:, :, 3:4] / 255.0
+            cloth_bgr = shirt[:, :, :3]
+            cloth_out = (alpha * cloth_bgr).astype(np.uint8)
+        else:
+            cloth_out = shirt
+        cv2.imwrite(cloth_path, cloth_out)
+        print("Capture for enhancement:", sub, "(person.png + cloth.png)")
 
 
 # -------------------------------

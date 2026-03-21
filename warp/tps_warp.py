@@ -49,6 +49,30 @@ def _content_bbox(shirt, alpha_thresh=20):
     return x_min, y_min, x_max, y_max
 
 
+def _get_neck_up_ratio():
+    try:
+        from config import NECK_UP_RATIO
+        return float(NECK_UP_RATIO)
+    except ImportError:
+        return 0.35
+
+
+def _neck_point(ls, rs, scale=None):
+    """Neck as midpoint of shoulders shifted up (no explicit neck landmark in MediaPipe)."""
+    ls = (float(ls[0]), float(ls[1]))
+    rs = (float(rs[0]), float(rs[1]))
+    mid_x = (ls[0] + rs[0]) * 0.5
+    mid_y = (ls[1] + rs[1]) * 0.5
+    width = max(1, abs(rs[0] - ls[0]))
+    up = width * _get_neck_up_ratio()
+    neck = (mid_x, mid_y - up)
+    if scale is not None and scale != 1.0:
+        # scale around torso center would need full quad; simple scale from midpoint
+        cx, cy = mid_x, mid_y
+        neck = (cx + (neck[0] - cx) * scale, cy + (neck[1] - cy) * scale)
+    return neck
+
+
 def _torso_quad(ls, rs, lh, rh, extend=None, scale=None):
     """
     Build body quad for warp. MediaPipe left/right are from person's view, so in the
@@ -78,8 +102,16 @@ def _torso_quad(ls, rs, lh, rh, extend=None, scale=None):
     return quad
 
 
+def _get_collar_lift():
+    try:
+        from config import COLLAR_LIFT
+        return float(COLLAR_LIFT)
+    except ImportError:
+        return 0.25
+
+
 def _warp_perspective(frame, shirt, ls, rs, lh, rh):
-    """Fast 4-point perspective warp: map garment content bbox onto body quad."""
+    """Fast 4-point perspective warp: map garment content bbox onto body quad. Shoulders lifted toward neck to reduce collar gap."""
     import cv2
     x_min, y_min, x_max, y_max = _content_bbox(shirt)
     pts_src = np.array(
@@ -92,6 +124,11 @@ def _warp_perspective(frame, shirt, ls, rs, lh, rh):
         dtype=np.float32,
     )
     pts_dst = _torso_quad(ls, rs, lh, rh)
+    # Pull top edge (shoulders) up toward neck so collar sits higher
+    neck = _neck_point(ls, rs)
+    lift = _get_collar_lift()
+    pts_dst[0] = pts_dst[0] + (np.array(neck) - pts_dst[0]) * lift
+    pts_dst[1] = pts_dst[1] + (np.array(neck) - pts_dst[1]) * lift
     M = cv2.getPerspectiveTransform(pts_src, pts_dst)
     warped = cv2.warpPerspective(
         shirt,
@@ -103,11 +140,15 @@ def _warp_perspective(frame, shirt, ls, rs, lh, rh):
 
 
 def _warp_tps(frame, shirt, ls, rs, lh, rh):
-    """Thin-Plate Spline warp (smoother, slow). Use for quality demos."""
+    """Thin-Plate Spline warp with 5 points: collar → neck, corners → shoulders/hips (smoother, slow)."""
     import skimage.transform as skt
+    scale = _get_torso_scale()
     x_min, y_min, x_max, y_max = _content_bbox(shirt)
+    mid_x = (x_min + x_max) * 0.5
+    # 5 source points: collar (top-center), then TL, TR, BR, BL (same order as body)
     pts_src = np.array(
         [
+            [y_min, mid_x],
             [y_min, x_min],
             [y_min, x_max],
             [y_max, x_max],
@@ -115,9 +156,17 @@ def _warp_tps(frame, shirt, ls, rs, lh, rh):
         ],
         dtype=np.float64,
     )
+    neck = _neck_point(ls, rs, scale=scale)
     pts_dst_quad = _torso_quad(ls, rs, lh, rh)
+    # 5 dest points: neck, then rs, ls, lh, rh (row,col = y,x)
     pts_dst = np.array(
-        [[pts_dst_quad[i][1], pts_dst_quad[i][0]] for i in range(4)],
+        [
+            [neck[1], neck[0]],
+            [pts_dst_quad[0][1], pts_dst_quad[0][0]],
+            [pts_dst_quad[1][1], pts_dst_quad[1][0]],
+            [pts_dst_quad[2][1], pts_dst_quad[2][0]],
+            [pts_dst_quad[3][1], pts_dst_quad[3][0]],
+        ],
         dtype=np.float64,
     )
     tps = skt.ThinPlateSplineTransform.from_estimate(pts_dst, pts_src)

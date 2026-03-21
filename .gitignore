@@ -45,6 +45,9 @@ assets/garments/*.webp
 eval_output/
 eval_frames/
 
+# Captures for IDM-VTON enhancement (person + cloth per capture)
+captures_for_enhancement/
+
 # Jupyter notebooks checkpoints
 .ipynb_checkpoints/
 
