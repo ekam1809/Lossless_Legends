@@ -1,3 +1,6 @@
+> Copy of the CMPUT 414 (Winter 2026) team repository [harshman7/Lossless_Legends](https://github.com/harshman7/Lossless_Legends), kept with its full history.
+> Team: [@harshman7](https://github.com/harshman7), [@avreet-14](https://github.com/avreet-14) and me ([@ekam1809](https://github.com/ekam1809)).
+
 # Lossless_Legends
 
 Group project for CMPUT 414. WINTER 2026.
